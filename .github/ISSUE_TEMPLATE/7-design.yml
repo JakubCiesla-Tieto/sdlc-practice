@@ -1,0 +1,32 @@
+name: 🎨 UX / UI design request
+description: Ask the UX/UI Designer for screens, flows or design-system work (results in a linked design).
+title: "[Design] "
+labels: ["type:design", "needs:ux", "phase:design"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Owner: UX/UI Designer.** The request is done when the designer links the finished design and applies `gate:ux-approved` (G2 · UX).
+        For a story that needs a design, tick *Needs UX / UI design* in the story form instead.
+  - type: input
+    id: work
+    attributes:
+      label: Related work items
+      placeholder: "#12, #15"
+  - type: textarea
+    id: goal
+    attributes:
+      label: What needs to be designed
+      description: Which users, which task, which screens or flows? Which problem does it solve?
+    validations: { required: true }
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Constraints
+      description: Platforms and screen sizes, brand or design-system rules, accessibility level, technical limits, deadline.
+  - type: input
+    id: design
+    attributes:
+      label: Design link
+      description: Filled in by the designer when the design is ready (Figma, Penpot, another tool, or a file under docs/design/).
+      placeholder: "https://www.figma.com/design/…"

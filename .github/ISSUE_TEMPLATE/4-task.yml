@@ -1,0 +1,28 @@
+name: 🔧 Technical task
+description: Engineering work without direct user value (refactoring, tooling, upgrades).
+title: "[Task] "
+labels: ["type:task", "phase:requirements"]
+body:
+  - type: markdown
+    attributes:
+      value: "**Owner: Architect / Developer.** G1 for tasks may be granted by the Product Owner or the Architect."
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+    validations: { required: true }
+  - type: textarea
+    id: done
+    attributes:
+      label: Definition of done
+      value: |
+        - [ ]
+    validations: { required: true }
+  - type: checkboxes
+    id: flags
+    attributes:
+      label: Classification
+      description: Checked boxes add `needs:design` (G2) and `needs:security-review` (G4).
+      options:
+        - label: Requires an architecture decision (ADR)
+        - label: Touches security, authentication or personal data

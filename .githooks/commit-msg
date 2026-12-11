@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# AI-Native SDLC · commit-msg — Conventional Commits (PR titles are checked in CI as well).
+msg=$(head -n1 "$1")
+re='^(feat|fix|perf|refactor|docs|test|build|ci|chore|style|revert)(\([a-zA-Z0-9._/-]+\))?!?: .{1,100}$'
+if [[ "$msg" =~ $re ]] || [[ "$msg" =~ ^(Merge|Revert|fixup!|squash!|amend!) ]]; then exit 0; fi
+cat >&2 <<MSG
+✖ Commit message must follow Conventional Commits:
+    <type>(<optional scope>): <summary>
+  types: feat fix perf refactor docs test build ci chore style revert
+  e.g.   feat(auth): lock account after three failed logins
+  got:   $msg
+MSG
+exit 1

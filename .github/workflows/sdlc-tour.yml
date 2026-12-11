@@ -1,0 +1,35 @@
+# Guided tour: a hands-on demo of the whole lifecycle for newcomers.
+# Actions → "SDLC · Guided tour" → Run workflow creates a step-by-step guide
+# (an issue with a checklist) and a harmless practice story.
+# Logic: .sdlc/scripts/tour.sh — manual: docs/sdlc/tutorial.md
+name: "SDLC · Guided tour"
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "start = create the tour · stop = close the tour issues"
+        type: choice
+        options: [start, stop]
+        default: start
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: sdlc-tour
+  cancel-in-progress: false
+
+jobs:
+  tour:
+    name: Guided tour
+    # the template repository itself has no gates to practise with
+    if: github.event.repository.is_template != true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          ACTION: ${{ inputs.action }}
+        run: .sdlc/bin/sdlc tour "$ACTION"

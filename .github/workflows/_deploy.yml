@@ -1,0 +1,71 @@
+# Reusable, technology-agnostic deployment. Runs `sdlc deploy <environment>`
+# inside a GitHub Environment, so environment protection rules (required
+# reviewers = gate G6 for production) apply before any step executes.
+#
+# Every secret and variable of the repository and of the environment is
+# exported to the deploy command as an environment variable of the same name
+# (except SDLC_ADMIN_TOKEN — deploy code never gets repository-admin rights).
+name: Deploy (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: true
+      artifact:
+        description: Name of the build artifact to download into commands.artifact_path
+        type: string
+        default: ""
+      ref:
+        type: string
+        default: ""
+      runner:
+        description: Runner label (stack.runner of .sdlc/config.yml)
+        type: string
+        default: ubuntu-latest
+
+permissions:
+  contents: read
+  id-token: write   # OpenID Connect to cloud providers — no long-lived cloud keys
+
+jobs:
+  deploy:
+    name: Deploy → ${{ inputs.environment }}
+    runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
+    environment:
+      name: ${{ inputs.environment }}
+      url: ${{ inputs.environment == 'production' && vars.PRODUCTION_URL || vars.STAGING_URL }}
+    concurrency:
+      group: deploy-${{ inputs.environment }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - id: setup
+        uses: ./.github/actions/sdlc-setup
+      - if: inputs.artifact != ''
+        uses: actions/download-artifact@v8
+        continue-on-error: true   # projects without a build artifact (e.g. docs-only) still deploy
+        with:
+          name: ${{ inputs.artifact }}
+          path: ${{ steps.setup.outputs.artifact-path }}
+      - name: sdlc deploy ${{ inputs.environment }}
+        env:
+          SDLC_ENVIRONMENT: ${{ inputs.environment }}
+          SDLC_ARTIFACT_DIR: ${{ steps.setup.outputs.artifact-path }}
+          SDLC_SECRETS: ${{ toJSON(secrets) }}
+          SDLC_VARS: ${{ toJSON(vars) }}
+        run: |
+          export_json() { # export every key of a JSON object as an env var
+            local json="$1" k
+            for k in $(jq -r 'keys[] | select(test("^[A-Za-z_][A-Za-z0-9_]*$")) | select(. != "github_token" and . != "SDLC_ADMIN_TOKEN")' <<<"$json"); do
+              export "$k=$(jq -r --arg k "$k" '.[$k]' <<<"$json")"
+            done
+          }
+          export_json "$SDLC_VARS"
+          export_json "$SDLC_SECRETS"
+          unset SDLC_SECRETS SDLC_VARS
+          sdlc deploy "$SDLC_ENVIRONMENT"
+          echo "### 🚀 Deployed \`${GITHUB_SHA::7}\` to **$SDLC_ENVIRONMENT**" >> "$GITHUB_STEP_SUMMARY"

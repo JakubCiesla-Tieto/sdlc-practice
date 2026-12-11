@@ -1,0 +1,45 @@
+# --- build output (commands.artifact_path) ---
+dist/
+build/
+target/
+bin/
+!.sdlc/bin/
+obj/
+out/
+coverage/
+test-results/
+*.log
+
+# --- dependencies / environments ---
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.gradle/
+vendor/
+
+# --- C / C++ (CMake) ---
+CMakeUserPresets.json
+compile_commands.json
+cmake-build-*/
+
+# --- Swift / Xcode ---
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+
+# --- local / IDE ---
+.env
+.env.*
+!.env.example
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+.DS_Store
+Thumbs.db

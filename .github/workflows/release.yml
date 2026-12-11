@@ -1,0 +1,123 @@
+# Release to production.
+#   preflight  — only a Release Manager may start it; milestone complete & QA-verified (G5)
+#   build      — test + build from main
+#   draft      — draft GitHub Release with generated notes and the artifact
+#   production — environment "production": required reviewers approve (G6)
+#   publish    — the release (and its immutable tag) becomes official
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Semantic version without 'v', e.g. 1.4.0"
+        required: true
+      milestone:
+        description: "Milestone whose stories/bugs must all be closed and QA-verified (recommended)"
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    name: Preflight
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      # stack.runner (macos-latest for Xcode builds), default ubuntu-latest
+      runner: ${{ steps.v.outputs.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        name: Validate version, branch and actor
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ secrets.SDLC_ADMIN_TOKEN || github.token }}
+        run: |
+          . .sdlc/scripts/lib.sh
+          [ "$GITHUB_REF" = "refs/heads/main" ] || die "releases are cut from main only (got $GITHUB_REF) — choose the branch 'main' in the Run workflow dialog"
+          echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' || die "version '$VERSION' is not SemVer — use three numbers without 'v', e.g. 1.4.0"
+          tag="v$VERSION"
+          git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null && die "tag $tag already exists — choose the next version number"
+          role_has release_manager "$GITHUB_ACTOR" || die "@$GITHUB_ACTOR is not a Release Manager ($(cfg_get roles release_manager)) — see roles.release_manager in .sdlc/config.yml"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "runner=$(cfg_get stack runner ubuntu-latest)" >> "$GITHUB_OUTPUT"
+      - name: Milestone complete and QA-verified (G5)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MILESTONE: ${{ inputs.milestone }}
+        run: .sdlc/scripts/governance.sh release-preflight "$MILESTONE"
+
+  build:
+    name: Test & build
+    needs: preflight
+    runs-on: ${{ needs.preflight.outputs.runner || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: setup
+        uses: ./.github/actions/sdlc-setup
+      - run: sdlc test
+      - run: sdlc build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ needs.preflight.outputs.tag }}
+          path: ${{ steps.setup.outputs.artifact-path }}
+          if-no-files-found: ignore
+
+  draft:
+    name: Draft release
+    needs: [preflight, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: release-${{ needs.preflight.outputs.tag }}
+          path: release-artifact
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.preflight.outputs.tag }}
+        run: |
+          assets=()
+          if [ -d release-artifact ] && [ -n "$(ls -A release-artifact)" ]; then
+            (cd release-artifact && zip -qr "../${GITHUB_REPOSITORY#*/}-$TAG.zip" .)
+            assets+=("${GITHUB_REPOSITORY#*/}-$TAG.zip")
+          fi
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "$TAG" --generate-notes "${assets[@]}"
+
+  production:
+    needs: [preflight, draft]
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/_deploy.yml
+    with:
+      environment: production
+      artifact: release-${{ needs.preflight.outputs.tag }}
+      runner: ${{ needs.preflight.outputs.runner }}
+    secrets: inherit
+
+  publish:
+    name: Publish release
+    needs: [preflight, production]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.preflight.outputs.tag }}
+        run: |
+          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest
+          echo "### 🏷️ Released [$TAG]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG)" >> "$GITHUB_STEP_SUMMARY"

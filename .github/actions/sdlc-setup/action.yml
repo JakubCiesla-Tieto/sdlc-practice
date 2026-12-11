@@ -1,0 +1,117 @@
+name: SDLC setup
+description: >
+  Reads .sdlc/config.yml, installs the toolchain of the configured stack and
+  puts the `sdlc` task runner on PATH. Technology-agnostic entry point used by
+  every workflow and by the Copilot cloud agent.
+inputs:
+  install-dependencies:
+    description: Run `sdlc setup` after installing the toolchain
+    default: "true"
+outputs:
+  language:
+    description: stack.language from .sdlc/config.yml
+    value: ${{ steps.cfg.outputs.language }}
+  artifact-path:
+    description: commands.artifact_path from .sdlc/config.yml
+    value: ${{ steps.cfg.outputs.artifact_path }}
+runs:
+  using: composite
+  steps:
+    - id: cfg
+      shell: bash
+      run: |
+        . .sdlc/scripts/lib.sh
+        lang=$(cfg_get stack language generic)
+        ver=$(cfg_get stack version)
+        {
+          echo "language=$lang"
+          echo "version=$ver"
+          echo "artifact_path=$(cfg_get commands artifact_path dist)"
+          echo "build_tool=$(cfg_get stack build_tool)"
+        } >> "$GITHUB_OUTPUT"
+        echo "$GITHUB_WORKSPACE/.sdlc/bin" >> "$GITHUB_PATH"
+        echo "Stack: $lang ${ver:-<default>}"
+
+    - if: steps.cfg.outputs.language == 'node'
+      uses: actions/setup-node@v7
+      with:
+        node-version: ${{ steps.cfg.outputs.version || 'lts/*' }}
+    - if: steps.cfg.outputs.language == 'node' && (steps.cfg.outputs.build_tool == 'pnpm' || hashFiles('pnpm-lock.yaml') != '')
+      shell: bash
+      run: corepack enable
+
+    - if: steps.cfg.outputs.language == 'python'
+      uses: actions/setup-python@v7
+      with:
+        python-version: ${{ steps.cfg.outputs.version || '3.x' }}
+
+    - if: steps.cfg.outputs.language == 'java'
+      uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: ${{ steps.cfg.outputs.version || '21' }}
+        cache: ${{ (hashFiles('pom.xml') != '' && 'maven') || (hashFiles('build.gradle', 'build.gradle.kts') != '' && 'gradle') || '' }}
+
+    - if: steps.cfg.outputs.language == 'go'
+      uses: actions/setup-go@v7
+      with:
+        go-version: ${{ steps.cfg.outputs.version || 'stable' }}
+
+    - if: steps.cfg.outputs.language == 'dotnet'
+      uses: actions/setup-dotnet@v6
+      with:
+        dotnet-version: ${{ steps.cfg.outputs.version || '9.0.x' }}
+
+    - if: steps.cfg.outputs.language == 'rust'
+      shell: bash
+      run: |
+        rustup toolchain install "${{ steps.cfg.outputs.version || 'stable' }}" --profile minimal -c clippy,rustfmt
+        rustup default "${{ steps.cfg.outputs.version || 'stable' }}"
+
+    # C / C++: GCC, Clang, CMake, Ninja and vcpkg are part of the GitHub-hosted runner images.
+    - if: steps.cfg.outputs.language == 'cpp'
+      shell: bash
+      run: |
+        cmake --version || echo "::warning::CMake is not installed on this runner — install it in commands.setup."
+        if ! command -v clang-format >/dev/null 2>&1; then
+          echo "::warning::clang-format is not installed on this runner, so 'sdlc lint' has nothing to run. Install it in commands.setup (macOS: brew install clang-format) or set commands.lint."
+        fi
+
+    # Swift: the runner images ship a Swift toolchain (macOS: the one of the selected Xcode).
+    # A stack.version is installed on Linux with swiftly, the installer of swift.org.
+    - if: steps.cfg.outputs.language == 'swift'
+      shell: bash
+      env:
+        SWIFT_VERSION: ${{ steps.cfg.outputs.version }}
+      run: |
+        if [ -z "$SWIFT_VERSION" ]; then
+          swift --version || { echo "::error::Swift is not installed on this runner. Set stack.version in .sdlc/config.yml (Linux) to have it installed."; exit 1; }
+          exit 0
+        fi
+        if swift --version 2>/dev/null | grep -Fq "Swift version $SWIFT_VERSION"; then
+          swift --version; exit 0
+        fi
+        if [ "$(uname -s)" != Linux ]; then
+          echo "::notice::stack.version=$SWIFT_VERSION is not installed on macOS runners: Swift comes with Xcode there. Select the Xcode version in commands.setup, e.g. sudo xcode-select -s /Applications/Xcode_26.4.1.app"
+          swift --version; exit 0
+        fi
+        cd "$RUNNER_TEMP"
+        curl -fsSL -O "https://download.swift.org/swiftly/linux/swiftly-$(uname -m).tar.gz"
+        tar zxf "swiftly-$(uname -m).tar.gz"
+        ./swiftly init --quiet-shell-followup --skip-install --assume-yes
+        . "${SWIFTLY_HOME_DIR:-$HOME/.local/share/swiftly}/env.sh"
+        hash -r
+        swiftly install "$SWIFT_VERSION" --use --post-install-file="$RUNNER_TEMP/swift-post-install.sh"
+        if [ -s "$RUNNER_TEMP/swift-post-install.sh" ]; then sudo bash "$RUNNER_TEMP/swift-post-install.sh"; fi
+        # later steps of the job: swiftly's Swift first on PATH
+        echo "$SWIFTLY_BIN_DIR" >> "$GITHUB_PATH"
+        {
+          echo "SWIFTLY_HOME_DIR=$SWIFTLY_HOME_DIR"
+          echo "SWIFTLY_BIN_DIR=$SWIFTLY_BIN_DIR"
+          echo "SWIFTLY_TOOLCHAINS_DIR=$SWIFTLY_TOOLCHAINS_DIR"
+        } >> "$GITHUB_ENV"
+        swift --version
+
+    - if: inputs.install-dependencies == 'true'
+      shell: bash
+      run: .sdlc/bin/sdlc setup

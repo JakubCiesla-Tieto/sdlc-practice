@@ -1,0 +1,39 @@
+# name | color | description   — synced to GitHub by the bootstrap/init workflows
+# --- work item types ---
+type:epic | 3E4B9E | Large business capability, split into stories
+type:story | 1D76DB | User story with acceptance criteria
+type:bug | D73A4A | Defect in existing behaviour
+type:task | 5319E7 | Technical task (no direct user value)
+type:adr | 0E8A16 | Architecture decision / design work
+type:design | D4C5F9 | UX / UI design work (screens, flows, design system)
+type:incident | B60205 | Production incident
+# --- lifecycle phase (exactly one per issue, managed by automation) ---
+phase:requirements | FBCA04 | Being written / refined by the Product Owner
+phase:design | F9D0C4 | Waiting for design / ADR
+phase:ready | 0E8A16 | Approved and ready for implementation
+phase:in-progress | 1D76DB | Implementation in progress (draft PR)
+phase:review | 5319E7 | Pull request in review
+phase:verification | C5DEF5 | Merged, deployed to staging, waiting for QA
+phase:done | 2EA44F | Verified and closed
+# --- gates (can only be applied by the owning role — see docs/sdlc/gates.md) ---
+gate:requirements-approved | 006B75 | G1 · Product Owner approved the requirements
+gate:design-approved | 006B75 | G2 · Architect approved the design
+gate:ux-approved | 006B75 | G2 · UX — UX/UI Designer approved the linked design
+gate:security-approved | 006B75 | G4 · Security Champion approved
+gate:qa-approved | 006B75 | G5 · QA verified on staging
+# --- flags ---
+needs:design | E99695 | Requires an architecture decision before implementation (G2)
+needs:ux | E99695 | Requires a UX / UI design before implementation (G2 · UX)
+needs:security-review | E99695 | Requires Security Champion approval (G4)
+ai:copilot | 8250DF | Work item / PR produced by the Copilot cloud agent
+ai:ready | 8250DF | Story is precise enough to be assigned to the Copilot cloud agent
+blocked | 000000 | Blocked by a dependency
+tutorial | BFDADC | Practice item of the guided tour — safe to close
+# --- priority ---
+priority:critical | B60205 | Must be handled immediately
+priority:high | D93F0B | Next in line
+priority:medium | FBCA04 | Normal priority
+priority:low | C2E0C6 | Nice to have
+# --- release notes ---
+breaking-change | B60205 | Introduces a breaking change
+dependencies | 0366D6 | Dependency update

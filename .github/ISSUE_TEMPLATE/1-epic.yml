@@ -1,0 +1,46 @@
+name: 🗺️ Epic
+description: A large business capability (Product Owner). Split into user stories.
+title: "[Epic] "
+labels: ["type:epic", "phase:requirements"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Owner: Product Owner.** Tip: draft it with Copilot Chat → `/refine-requirements`.
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Business outcome
+      description: What changes for users or the business when this epic is done? How is success measured?
+    validations: { required: true }
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: In scope / out of scope.
+    validations: { required: true }
+  - type: textarea
+    id: stories
+    attributes:
+      label: Stories
+      description: Task list of child stories (filled in during refinement), e.g. `- [ ] #12`
+  - type: textarea
+    id: nfr
+    attributes:
+      label: Non-functional requirements
+      description: Performance, availability, compliance, accessibility, data residency …
+  - type: input
+    id: design
+    attributes:
+      label: Design link
+      description: Link to the designs of this epic (Figma, Penpot, another tool, or a file under docs/design/), if they exist.
+      placeholder: "https://www.figma.com/design/…"
+  - type: checkboxes
+    id: flags
+    attributes:
+      label: Classification
+      description: Checked boxes add `needs:design` (G2), `needs:ux` (G2 · UX) and `needs:security-review` (G4).
+      options:
+        - label: Requires an architecture decision (ADR)
+        - label: Needs UX / UI design (screens, flows or visuals)
+        - label: Touches security, authentication or personal data

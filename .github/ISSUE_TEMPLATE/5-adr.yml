@@ -1,0 +1,24 @@
+name: 🏛️ Architecture decision (ADR) request
+description: Ask the Architect for a technical design decision (results in an ADR pull request).
+title: "[ADR] "
+labels: ["type:adr", "phase:design"]
+body:
+  - type: input
+    id: work
+    attributes:
+      label: Related work items
+      placeholder: "#12, #15"
+  - type: textarea
+    id: question
+    attributes:
+      label: Decision needed
+      description: What must be decided and by when?
+    validations: { required: true }
+  - type: textarea
+    id: drivers
+    attributes:
+      label: Decision drivers & constraints
+  - type: textarea
+    id: options
+    attributes:
+      label: Known options

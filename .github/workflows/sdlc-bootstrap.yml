@@ -1,0 +1,26 @@
+# Runs automatically on the first commit of a repository created with
+# "Use this template": creates the SDLC labels and the "🚀 Initialize project"
+# issue that guides the Project Admin. Safe to re-run (idempotent).
+name: "SDLC · Bootstrap"
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  bootstrap:
+    name: Bootstrap
+    if: >-
+      github.event.repository.is_template != true &&
+      (github.event_name == 'workflow_dispatch' || github.run_number == 1 || github.event.created)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: .sdlc/scripts/governance.sh bootstrap

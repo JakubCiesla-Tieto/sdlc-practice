@@ -1,0 +1,31 @@
+name: 🚨 Incident
+description: Production incident (Release Manager / on-call).
+title: "[Incident] "
+labels: ["type:incident", "priority:critical"]
+body:
+  - type: textarea
+    id: impact
+    attributes:
+      label: Impact
+      description: Who is affected, since when, how badly?
+    validations: { required: true }
+  - type: input
+    id: release
+    attributes:
+      label: Release / commit in production
+      placeholder: v1.4.0
+  - type: textarea
+    id: timeline
+    attributes:
+      label: Timeline
+      value: |
+        - HH:MM detected
+  - type: textarea
+    id: mitigation
+    attributes:
+      label: Mitigation / rollback
+      description: See docs/operations/runbook.md
+  - type: textarea
+    id: followups
+    attributes:
+      label: Follow-ups (post-incident review)

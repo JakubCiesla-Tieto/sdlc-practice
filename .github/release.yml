@@ -1,0 +1,20 @@
+# Categories for automatically generated release notes (gh release --generate-notes)
+changelog:
+  exclude:
+    labels: [ignore-for-release]
+    authors: [dependabot]
+  categories:
+    - title: 💥 Breaking changes
+      labels: [breaking-change]
+    - title: ✨ Features
+      labels: ["type:story", "type:epic"]
+    - title: 🐞 Fixes
+      labels: ["type:bug"]
+    - title: 🎨 Design
+      labels: ["type:design"]
+    - title: 🏛️ Architecture & technical work
+      labels: ["type:adr", "type:task"]
+    - title: 📦 Dependencies
+      labels: [dependencies]
+    - title: Other changes
+      labels: ["*"]

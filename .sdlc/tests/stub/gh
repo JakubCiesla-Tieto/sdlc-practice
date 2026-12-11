@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# =============================================================================
+# Stub of the GitHub CLI for the framework self-tests (.sdlc/tests/run.sh).
+# It answers the few `gh` calls the SDLC scripts make from a "fake GitHub":
+# JSON files in the directory $GH_STUB. No network access.
+#
+#   $GH_STUB/issues/<n>.json   issues          $GH_STUB/prs/<n>.json   pull requests
+#   $GH_STUB/log               every call      $GH_STUB/statuses       posted commit statuses
+#   $GH_STUB/labels            created labels  $GH_STUB/me             login of `gh api user`
+#   $GH_STUB/users             existing users (absent: every user exists)
+#   $GH_STUB/teams             "org/team user" lines = active team members
+#   $GH_STUB/contents/<path>   files that exist in the repository (gh api …/contents/<path>)
+# =============================================================================
+set -euo pipefail
+D="${GH_STUB:?GH_STUB is not set — this stub only runs inside the self-tests}"
+REPO="${GITHUB_REPOSITORY:-acme/shop}"
+printf '%s\n' "$*" >> "$D/log"
+
+group="${1:-}"; action=""
+[ $# -ge 1 ] && shift
+# `gh api <path> …` has no sub-command; its path is the first argument that is not an option
+if [ "$group" != api ] && [ $# -ge 1 ]; then action="$1"; shift; fi
+
+# --- options (only what the scripts use) ----------------------------------------
+num="" jq_expr="" body="" title="" state="" reason="" comment="" search="" milestone="" method="GET" path=""
+have_body=false
+add=() remove=() labels=() fields=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -R|--repo|--json|--limit|--color|--description|--owner|--format|--input|--name|--data-type|--single-select-options|--url|--id|--project-id|--field-id|--single-select-option-id)
+      shift 2 ;;
+    --jq|-q) jq_expr="$2"; shift 2 ;;
+    --add-label) add+=("$2"); shift 2 ;;
+    --remove-label) remove+=("$2"); shift 2 ;;
+    --label|-l) labels+=("$2"); shift 2 ;;
+    --body|-b) body="$2"; have_body=true; shift 2 ;;
+    --body-file|-F)
+      if [ "$group" = api ]; then fields+=("$2"); else
+        if [ "$2" = - ]; then body=$(cat); else body=$(cat "$2"); fi
+        have_body=true
+      fi
+      shift 2 ;;
+    --title|-t) title="$2"; shift 2 ;;
+    --state|-s) state="$2"; shift 2 ;;
+    --reason|-r) reason="$2"; shift 2 ;;
+    --comment|-c) comment="$2"; shift 2 ;;
+    --search|-S) search="$2"; shift 2 ;;
+    --milestone|-m) milestone="$2"; shift 2 ;;
+    -X|--method) method="$2"; shift 2 ;;
+    -f) fields+=("$2"); shift 2 ;;
+    --force) shift ;;
+    -*) shift ;;
+    *) if [ "$group" = api ] && [ -z "$path" ]; then path="$1"; elif [ -z "$num" ]; then num="$1"; fi; shift ;;
+  esac
+done
+: "$have_body" "$method"
+
+out() { # out <json> — apply --jq, or print the JSON
+  if [ -n "$jq_expr" ]; then jq -r "$jq_expr" <<<"$1"; else printf '%s\n' "$1"; fi
+}
+csv() { local IFS=,; printf '%s' "$*"; }   # several --label values → one comma list
+update() { # update <file> <jq program> [jq args…]
+  local f="$1" prog="$2" tmp; shift 2
+  tmp=$(mktemp); jq "$@" "$prog" "$f" > "$tmp"; cat "$tmp" > "$f"; rm -f "$tmp"
+}
+relabel() { # relabel <file>
+  update "$1" '.labels = ((([.labels[].name] + ($add | split(","))) | map(select(length > 0)) | unique)
+               - ($remove | split(",")) | map({name: .}))' \
+    --arg add "$(csv ${add[@]+"${add[@]}"})" --arg remove "$(csv ${remove[@]+"${remove[@]}"})"
+}
+all() { # all <issues|prs> → JSON array of every item
+  local f first=true
+  printf '['
+  for f in "$D/$1"/*.json; do
+    [ -e "$f" ] || continue
+    $first || printf ','
+    first=false; cat "$f"
+  done
+  printf ']'
+}
+next_number() {
+  { all issues; all prs; } | jq -s '[.[][] | .number] | (max // 0) + 1'
+}
+
+case "$group $action" in
+  "issue view")
+    f="$D/issues/$num.json"
+    [ -f "$f" ] || { echo "GraphQL: Could not resolve to an Issue with the number of $num." >&2; exit 1; }
+    out "$(cat "$f")" ;;
+  "issue edit")
+    relabel "$D/issues/$num.json" ;;
+  "issue comment")
+    update "$D/issues/$num.json" '.comments += [{author: {login: "github-actions"}, body: $b}]' --arg b "$body" ;;
+  "issue close")
+    r=$(printf '%s' "${reason:-completed}" | tr '[:lower:]' '[:upper:]' | tr ' ' '_')
+    update "$D/issues/$num.json" '.state = "CLOSED" | .stateReason = $r' --arg r "$r"
+    [ -z "$comment" ] || update "$D/issues/$num.json" '.comments += [{author: {login: "github-actions"}, body: $b}]' --arg b "$comment" ;;
+  "issue reopen")
+    update "$D/issues/$num.json" '.state = "OPEN" | .stateReason = null' ;;
+  "issue create")
+    n=$(next_number)
+    jq -n --argjson n "$n" --arg t "$title" --arg b "$body" --arg l "$(csv ${labels[@]+"${labels[@]}"})" \
+      '{number: $n, title: $t, body: $b, state: "OPEN", stateReason: null, comments: [],
+        labels: ($l | split(",") | map(select(length > 0) | {name: .}))}' > "$D/issues/$n.json"
+    echo "https://github.com/$REPO/issues/$n" ;;
+  "issue list")
+    q=$(printf '%s' "$search" | sed -n 's/.*in:title "\([^"]*\)".*/\1/p')
+    out "$(all issues | jq --arg label "$(csv ${labels[@]+"${labels[@]}"})" --arg state "$(printf '%s' "${state:-open}" | tr '[:lower:]' '[:upper:]')" \
+        --arg q "$q" --arg m "$milestone" '
+        map(select(($state == "ALL" or .state == $state)
+          and ($label == "" or ([.labels[].name] | index($label)))
+          and ($q == "" or (.title | contains($q)))
+          and ($m == "" or ((.milestone.title // "") == $m))))')" ;;
+  "pr view")
+    f="$D/prs/$num.json"
+    [ -f "$f" ] || { echo "GraphQL: Could not resolve to a PullRequest with the number of $num." >&2; exit 1; }
+    out "$(cat "$f")" ;;
+  "pr list")
+    out "$(all prs | jq --arg state "$(printf '%s' "${state:-open}" | tr '[:lower:]' '[:upper:]')" \
+        'map(select($state == "ALL" or .state == $state))')" ;;
+  "pr edit")
+    relabel "$D/prs/$num.json" ;;
+  "label create")
+    echo "$num" >> "$D/labels" ;;
+  "repo view")
+    out "{\"nameWithOwner\": \"$REPO\"}" ;;
+  "auth status") : ;;
+  "api ")
+    case "$path" in
+      user)
+        [ -f "$D/me" ] || { echo "gh: Requires authentication (HTTP 401)" >&2; exit 1; }
+        out "{\"login\": \"$(cat "$D/me")\"}" ;;
+      users/*)
+        u="${path#users/}"
+        if [ -f "$D/users" ] && ! grep -qix "$u" "$D/users"; then echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi
+        out "{\"login\": \"$u\", \"id\": 1}" ;;
+      orgs/*/teams/*/memberships/*)
+        t=$(printf '%s' "$path" | sed -E 's#orgs/([^/]+)/teams/([^/]+)/memberships/(.+)#\1/\2 \3#')
+        if [ -f "$D/teams" ] && grep -qix "$t" "$D/teams"; then out '{"state": "active"}'; else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi ;;
+      repos/*/*/statuses/*)
+        st="" desc=""
+        for kv in ${fields[@]+"${fields[@]}"}; do
+          case "$kv" in state=*) st="${kv#state=}";; description=*) desc="${kv#description=}";; esac
+        done
+        echo "${path##*/} $st $desc" >> "$D/statuses" ;;
+      repos/*/*/contents/*)
+        [ -e "$D/contents/${path#repos/*/contents/}" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
+      repos/*/*/*) : ;;   # any other repository endpoint: accepted
+      repos/*/*)
+        out "{\"permissions\": {\"admin\": $(cat "$D/admin" 2>/dev/null || echo false)}, \"visibility\": \"private\"}" ;;
+      *) : ;;
+    esac ;;
+  *) : ;;   # project, variable, secret, ruleset … : accepted, nothing to simulate
+esac

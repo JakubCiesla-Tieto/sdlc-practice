@@ -1,0 +1,64 @@
+# Continuous delivery: every merge to main is built and deployed to staging,
+# where QA verifies the work items (gate G5). Production is released by
+# release.yml only.
+name: CD
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cd-main
+  cancel-in-progress: false
+
+jobs:
+  config:
+    name: Configuration
+    # the template repository itself never deploys
+    if: github.event.repository.is_template != true
+    runs-on: ubuntu-latest
+    outputs:
+      # stack.runner (macos-latest for Xcode builds), default ubuntu-latest
+      runner: ${{ steps.cfg.outputs.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: cfg
+        name: Read stack.runner
+        run: |
+          . .sdlc/scripts/lib.sh
+          echo "runner=$(cfg_get stack runner ubuntu-latest)" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build
+    needs: config
+    runs-on: ${{ needs.config.outputs.runner || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: setup
+        uses: ./.github/actions/sdlc-setup
+      - run: sdlc build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: app-${{ github.sha }}
+          path: ${{ steps.setup.outputs.artifact-path }}
+          if-no-files-found: ignore
+          retention-days: 30
+
+  staging:
+    needs: [config, build]
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/_deploy.yml
+    with:
+      environment: staging
+      artifact: app-${{ github.sha }}
+      runner: ${{ needs.config.outputs.runner }}
+    secrets: inherit

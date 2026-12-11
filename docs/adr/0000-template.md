@@ -1,0 +1,26 @@
+# NNNN. <Decision title>
+
+- **Status:** Proposed <!-- Proposed → Accepted (PR approved by the Architect) | Superseded by NNNN | Deprecated -->
+- **Date:** YYYY-MM-DD
+- **Deciders:** @architect, …
+- **Work items:** #<issue>
+
+## Context
+What forces are at play (functional need, quality attributes, constraints, team)?
+
+## Decision drivers
+- …
+
+## Options considered
+### Option A — …
+Pros / cons
+### Option B — …
+Pros / cons
+
+## Decision
+We choose **Option …** because …
+
+## Consequences
+- Positive: …
+- Negative / risks: …
+- Follow-ups: update `docs/architecture/overview.md`, new stories #…

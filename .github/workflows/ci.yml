@@ -1,0 +1,129 @@
+# Universal CI — identical in every project, whatever the technology.
+# All technology-specific behaviour lives in .sdlc/config.yml and is executed
+# through the `sdlc` task runner. Branch protection requires only "SDLC Gate".
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  structure:
+    name: Structure
+    runs-on: ubuntu-latest
+    outputs:
+      # runner of the lint/test/build jobs: stack.runner (macos-latest for Xcode builds), default ubuntu-latest
+      runner: ${{ steps.cfg.outputs.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Canonical repository structure
+        run: .sdlc/bin/sdlc check-structure --tracked
+      - id: cfg
+        name: Read stack.runner
+        run: |
+          . .sdlc/scripts/lib.sh
+          echo "runner=$(cfg_get stack runner ubuntu-latest)" >> "$GITHUB_OUTPUT"
+
+  selftest:
+    # The framework tests itself where it is developed: in the template repository.
+    name: Framework self-test
+    if: github.event.repository.is_template == true
+    needs: structure
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: .sdlc/bin/sdlc selftest
+
+  lint:
+    name: Lint
+    needs: structure
+    runs-on: ${{ needs.structure.outputs.runner || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/sdlc-setup
+      - run: sdlc lint
+
+  test:
+    name: Test
+    needs: structure
+    runs-on: ${{ needs.structure.outputs.runner || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/sdlc-setup
+      - run: sdlc test
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-reports
+          path: |
+            test-results/
+            coverage/
+            **/surefire-reports/
+            **/TestResults/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  build:
+    name: Build
+    needs: [structure, lint, test]
+    runs-on: ${{ needs.structure.outputs.runner || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: setup
+        uses: ./.github/actions/sdlc-setup
+      - run: sdlc build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: build-${{ github.sha }}
+          path: ${{ steps.setup.outputs.artifact-path }}
+          if-no-files-found: ignore
+          retention-days: 7
+
+  dependency-review:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    needs: structure
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+      - id: cfg
+        run: |
+          . .sdlc/scripts/lib.sh
+          echo "ghas=$(cfg_get security ghas false)" >> "$GITHUB_OUTPUT"
+      - if: steps.cfg.outputs.ghas == 'true' || github.event.repository.private == false
+        uses: actions/dependency-review-action@v5.0.1
+        with:
+          fail-on-severity: high
+          comment-summary-in-pr: on-failure
+      - if: steps.cfg.outputs.ghas != 'true' && github.event.repository.private == true
+        run: echo "::notice::Dependency review skipped — GitHub Advanced Security is not enabled (security.ghas=false)."
+
+  gate:
+    # The single required check. Its name never changes, so branch protection
+    # stays the same for every technology and every project.
+    name: SDLC Gate
+    if: always()
+    needs: [structure, selftest, lint, test, build, dependency-review]
+    runs-on: ubuntu-latest
+    steps:
+      - name: All required jobs passed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          failed=$(echo "$RESULTS" | jq -r '[to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | .key] | join(", ")')
+          if [ -n "$failed" ]; then echo "::error::SDLC Gate failed: $failed"; exit 1; fi
+          echo "✔ SDLC Gate passed"

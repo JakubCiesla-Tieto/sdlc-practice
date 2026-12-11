@@ -1,0 +1,70 @@
+# =============================================================================
+# AI-Native SDLC — project configuration (single source of truth)
+# -----------------------------------------------------------------------------
+# FORMAT CONTRACT: exactly two levels, scalar values only:
+#
+#   section:
+#     key: value        # comment
+#
+# No lists, no nesting deeper than two levels, no multi-line values.
+# Lists of people are space-separated GitHub handles: "@alice @my-org/qa-team".
+# The file is read by .sdlc/bin/sdlc with plain awk (no yq required), so the
+# same values are used locally, in git hooks, by Copilot and in GitHub Actions.
+# =============================================================================
+
+framework:
+  name: ai-native-sdlc
+  version: 1.1.0
+
+project:
+  name: ""                 # set by "SDLC · Initialize project"
+  description: ""
+  initialized: false       # flipped to true by the init workflow — never edit by hand
+  github_project: ""       # number of the linked GitHub Project (written by init)
+
+stack:
+  # node | python | java | go | dotnet | rust | cpp | swift | generic
+  language: generic
+  version: ""              # toolchain version, e.g. 22 / 3.13 / 21 / 1.24 / 9.0.x / 6.3 (not used by cpp)
+  build_tool: ""           # optional: npm | pnpm | yarn | maven | gradle (auto-detected when empty)
+  runner: ""               # GitHub Actions runner for lint/test/build/deploy; empty = ubuntu-latest (macos-latest for Xcode builds)
+
+# Commands of the universal task contract. Leave empty to use the
+# auto-detected default for the stack (see docs/sdlc/configuration.md).
+# Every command runs from the repository root with bash.
+commands:
+  setup: ""
+  lint: ""
+  test: ""
+  build: ""
+  deploy: ""               # receives $SDLC_ENVIRONMENT (staging | production)
+  artifact_path: dist      # what "build" produces; uploaded and handed to deploy
+
+# Role → GitHub users/teams. Used for CODEOWNERS, gate-label guards and
+# environment reviewers. Teams (@org/team) require an organization repository.
+roles:
+  product_owner: ""
+  architect: ""
+  developers: ""
+  qa: ""
+  security: ""
+  release_manager: ""
+  ux_designer: ""          # optional — when empty, the Product Owner covers the UX approvals (G2 · UX)
+
+# Design tool of the UX/UI Designer (docs/sdlc/design-tools.md).
+design:
+  tool: ""                 # figma | penpot | sketch | other — empty: no design tool
+  url: ""                  # link to the project's design file or workspace
+
+governance:
+  required_approvals: 1    # human approvals per PR (0 = solo project, set by init)
+  admin_bypass: false      # true lets repository admins bypass branch rules (solo/sandbox projects only)
+  require_tests: true      # fail CI when src/ has code but no test command resolves
+  copilot_code_review: true
+
+environments:
+  staging_url: ""
+  production_url: ""
+
+security:
+  ghas: false              # set to true by init when GitHub Advanced Security / Code Security is available

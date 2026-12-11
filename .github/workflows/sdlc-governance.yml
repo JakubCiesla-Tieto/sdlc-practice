@@ -1,0 +1,67 @@
+# Governance engine: gate-label guards, the "sdlc/gates" commit status that
+# branch protection requires, and the issue lifecycle (phase:* labels and the
+# GitHub Project "SDLC Phase" field). Logic: .sdlc/scripts/governance.sh
+#
+# PR events use pull_request_target: the job runs the scripts of the BASE
+# branch (never code from the PR) and only reads PR metadata through the API,
+# so it can post the required "sdlc/gates" status for Dependabot and fork PRs too.
+name: SDLC governance
+
+on:
+  issues:
+    types: [opened, edited, labeled, unlabeled]
+  pull_request_target:
+    types: [opened, edited, synchronize, reopened, ready_for_review, converted_to_draft, closed]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+  statuses: write
+
+concurrency:
+  # issues and PRs share one number space → one queue per work item
+  group: governance-${{ github.event.issue.number || github.event.pull_request.number }}
+  cancel-in-progress: false
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  SDLC_ADMIN_TOKEN: ${{ secrets.SDLC_ADMIN_TOKEN }}
+
+jobs:
+  issue:
+    name: Work item
+    if: github.event_name == 'issues'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          ACTION: ${{ github.event.action }}
+          ISSUE: ${{ github.event.issue.number }}
+          LABEL: ${{ github.event.label.name }}
+          ACTOR: ${{ github.actor }}
+          BODY_CHANGED: ${{ github.event.changes.body && 'true' || 'false' }}
+          SDLC_OLD_BODY: ${{ github.event.changes.body.from }}
+        run: |
+          g=.sdlc/scripts/governance.sh
+          case "$ACTION" in
+            opened)    $g issue-opened "$ISSUE" ;;
+            edited)    [ "$BODY_CHANGED" = true ] && $g issue-edited "$ISSUE" "$ACTOR" || echo "title-only edit" ;;
+            labeled)   $g issue-labeled "$ISSUE" "$LABEL" "$ACTOR" ;;
+            unlabeled) $g issue-unlabeled "$ISSUE" "$LABEL" ;;
+          esac
+
+  pull-request:
+    name: Pull request gates
+    if: github.event_name == 'pull_request_target'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7   # base branch — PR code is never checked out here
+        with:
+          persist-credentials: false
+      - env:
+          ACTION: ${{ github.event.action }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          g=.sdlc/scripts/governance.sh
+          if [ "$ACTION" = closed ]; then $g pr-closed "$PR"; else $g pr-check "$PR"; fi

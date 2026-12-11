@@ -1,0 +1,254 @@
+#!/usr/bin/env bash
+# =============================================================================
+# sdlc — the universal task contract of the AI-Native SDLC framework.
+#
+# Every project, whatever its technology, is driven by the same verbs:
+#   sdlc setup | lint | test | build | deploy
+# They are used identically by developers, git hooks, GitHub Copilot and
+# GitHub Actions. Commands come from .sdlc/config.yml ("commands" section);
+# empty commands fall back to the defaults of "stack.language".
+# =============================================================================
+set -euo pipefail
+
+# shellcheck source=../scripts/lib.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/scripts/lib.sh"
+cd "$SDLC_ROOT"
+
+usage() {
+  cat <<'EOF'
+Usage: sdlc <command> [args]
+
+New here?
+  wizard              set the project up by answering a few questions
+  tour [start|status|stop]
+                      guided tour: practise one change from idea to production
+  doctor              show the configuration and the command every task runs
+
+Task contract (same locally, in hooks, for Copilot and in CI):
+  setup               install dependencies / toolchain prerequisites
+  lint                static analysis and formatting checks
+  test                run the automated test suite
+  build               produce the deployable artifact in commands.artifact_path
+  deploy <env>        deploy the artifact to staging | production
+
+Framework:
+  resolve <task>      print the command a task resolves to
+  check-structure     verify the repository follows the canonical structure
+  hooks               install the git hooks from .githooks/
+  config get <section> <key>
+  config set <section> <key> <value>
+  init [--help]       set the project up without questions (used by the wizard and
+                      the "SDLC · Initialize project" workflow)
+  selftest            run the framework's own tests (.sdlc/tests/)
+
+Manuals: docs/sdlc/README.md — new to GitHub? docs/sdlc/github-basics.md
+EOF
+}
+
+# --- default commands per stack ---------------------------------------------
+
+_node_pm() {
+  local bt; bt=$(cfg_get stack build_tool)
+  if [ -n "$bt" ]; then echo "$bt"
+  elif [ -f pnpm-lock.yaml ]; then echo pnpm
+  elif [ -f yarn.lock ]; then echo yarn
+  else echo npm; fi
+}
+_node_has_script() {
+  node -e "const s=(require('./package.json').scripts||{}); process.exit(s['$1']?0:1)" 2>/dev/null
+}
+_py() { if command -v python >/dev/null 2>&1; then echo python; else echo python3; fi; }
+_py_has() { "$(_py)" -c "import $1" >/dev/null 2>&1; }
+_has_dotnet_project() { compgen -G "*.sln" >/dev/null || compgen -G "*.slnx" >/dev/null || compgen -G "*.csproj" >/dev/null || compgen -G "src/*/*.csproj" >/dev/null; }
+# C/C++ dependencies from a vcpkg manifest: hand CMake the vcpkg toolchain file
+# (VCPKG_ROOT is vcpkg's own variable, VCPKG_INSTALLATION_ROOT is set on GitHub runners).
+_cmake_vcpkg() {
+  local root="${VCPKG_ROOT:-${VCPKG_INSTALLATION_ROOT:-}}"
+  if [ -f vcpkg.json ] && [ -n "$root" ]; then
+    echo " -DCMAKE_TOOLCHAIN_FILE=\"\${VCPKG_ROOT:-\$VCPKG_INSTALLATION_ROOT}/scripts/buildsystems/vcpkg.cmake\""
+  fi
+}
+
+default_cmd() {
+  local task="$1" lang pm mvn gradle py jobs
+  lang=$(cfg_get stack language generic)
+  case "$lang" in
+    node)
+      [ -f package.json ] || return 0
+      pm=$(_node_pm)
+      case "$task" in
+        setup)
+          case "$pm" in
+            pnpm) echo "pnpm install --frozen-lockfile" ;;
+            yarn) echo "yarn install --frozen-lockfile" ;;
+            *) if [ -f package-lock.json ]; then echo "npm ci"; else echo "npm install"; fi ;;
+          esac ;;
+        lint|test|build) if _node_has_script "$task"; then echo "$pm run $task"; fi ;;
+      esac ;;
+    python)
+      py=$(_py)
+      case "$task" in
+        setup)
+          if [ -f pyproject.toml ]; then echo "$py -m pip install --upgrade pip && ($py -m pip install -e '.[dev]' || $py -m pip install -e .)"
+          elif [ -f requirements-dev.txt ]; then echo "$py -m pip install --upgrade pip && $py -m pip install -r requirements-dev.txt"
+          elif [ -f requirements.txt ]; then echo "$py -m pip install --upgrade pip && $py -m pip install -r requirements.txt"; fi ;;
+        lint)  if _py_has ruff; then echo "$py -m ruff check ."; fi ;;
+        test)  if _py_has pytest; then echo "$py -m pytest"; fi ;;
+        build) if [ -f pyproject.toml ] && _py_has build; then echo "$py -m build --outdir dist"; fi ;;
+      esac ;;
+    java)
+      if [ -f pom.xml ]; then
+        if [ -x mvnw ]; then mvn=./mvnw; else mvn=mvn; fi
+        case "$task" in
+          test)  echo "$mvn -B -ntp test" ;;
+          build) echo "$mvn -B -ntp -DskipTests package && mkdir -p dist && { cp target/*.jar dist/ 2>/dev/null || true; }" ;;
+        esac
+      elif [ -f build.gradle ] || [ -f build.gradle.kts ]; then
+        if [ -x gradlew ]; then gradle=./gradlew; else gradle=gradle; fi
+        case "$task" in
+          lint)  echo "$gradle check -x test" ;;
+          test)  echo "$gradle test" ;;
+          build) echo "$gradle assemble && mkdir -p dist && { cp build/libs/*.jar dist/ 2>/dev/null || true; }" ;;
+        esac
+      fi ;;
+    go)
+      [ -f go.mod ] || return 0
+      case "$task" in
+        setup) echo "go mod download" ;;
+        lint)  echo "go vet ./..." ;;
+        test)  echo "go test ./..." ;;
+        build) echo "mkdir -p dist && go build -o dist/ ./..." ;;
+      esac ;;
+    dotnet)
+      _has_dotnet_project || return 0
+      case "$task" in
+        setup) echo "dotnet restore" ;;
+        lint)  echo "dotnet format --verify-no-changes --no-restore" ;;
+        test)  echo "dotnet test" ;;
+        build) echo "dotnet build -c Release" ;;
+      esac ;;
+    rust)
+      [ -f Cargo.toml ] || return 0
+      case "$task" in
+        setup) echo "cargo fetch" ;;
+        lint)  echo "cargo fmt --check && cargo clippy --all-targets -- -D warnings" ;;
+        test)  echo "cargo test" ;;
+        build) echo "cargo build --release && mkdir -p dist && find target/release -maxdepth 1 -type f -perm -u+x -exec cp {} dist/ \\;" ;;
+      esac ;;
+    cpp)
+      # C and C++ with CMake: one build tree in build/ (configured by "setup").
+      [ -f CMakeLists.txt ] || return 0
+      jobs='"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)"'
+      case "$task" in
+        setup) echo "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release$(_cmake_vcpkg)" ;;
+        lint)
+          if [ -f .clang-format ] && command -v clang-format >/dev/null 2>&1; then
+            echo "find src tests -type f \\( -name '*.c' -o -name '*.h' -o -name '*.cc' -o -name '*.cpp' -o -name '*.cxx' -o -name '*.hh' -o -name '*.hpp' -o -name '*.hxx' \\) -print0 | xargs -0 -r clang-format --dry-run --Werror"
+          fi ;;
+        test)  echo "cmake --build build --parallel $jobs && ctest --test-dir build --output-on-failure" ;;
+        build) echo "cmake --build build --parallel $jobs && cmake --install build --prefix dist" ;;
+      esac ;;
+    swift)
+      # Swift Package Manager. Xcode projects have no Package.swift: set commands.* (xcodebuild …).
+      [ -f Package.swift ] || return 0
+      case "$task" in
+        setup) echo "swift package resolve" ;;
+        lint)
+          if [ -f .swiftlint.yml ] && command -v swiftlint >/dev/null 2>&1; then
+            echo "swiftlint lint --strict"
+          elif [ -f .swift-format ] && swift format --version >/dev/null 2>&1; then
+            echo "swift format lint --strict --recursive Package.swift src tests"
+          fi ;;
+        test)  echo "swift test" ;;
+        build) echo "swift build -c release && mkdir -p dist && find -L .build/release -maxdepth 1 -type f -perm -u+x -exec cp {} dist/ \\;" ;;
+      esac ;;
+    generic|"") : ;;
+    *) die "Unknown stack.language '$lang' (allowed: $SDLC_LANGUAGES)" ;;
+  esac
+}
+
+resolve() {
+  local task="$1" c
+  c=$(cfg_get commands "$task")
+  if [ -n "$c" ]; then echo "$c"; else default_cmd "$task"; fi
+}
+
+_has_source_code() {
+  [ -d src ] && find src -type f ! -name .gitkeep ! -name README.md | grep -q .
+}
+
+run_task() {
+  local task="$1" cmd
+  cmd=$(resolve "$task")
+  if [ -z "$cmd" ]; then
+    if [ "$task" = test ] && [ "$(cfg_get governance require_tests true)" = true ] && _has_source_code; then
+      die "src/ contains code but no test command resolves. Set commands.test in .sdlc/config.yml (governance.require_tests=true)."
+    fi
+    warn "sdlc $task: nothing to run (no commands.$task and no default for stack '$(cfg_get stack language generic)')."
+    return 0
+  fi
+  group "sdlc $task → $cmd"
+  local rc=0
+  bash -eo pipefail -c "$cmd" || rc=$?
+  endgroup
+  [ $rc -eq 0 ] || die "sdlc $task failed (exit $rc)"
+  ok "sdlc $task"
+}
+
+doctor() {
+  local t design
+  design=$(cfg_get design tool)
+  [ -z "$design" ] || design="$(design_tool_title "$design") $(cfg_get design url)"
+  echo "Project      : $(cfg_get project name '<not initialized>')"
+  echo "Initialized  : $(cfg_get project initialized false)"
+  echo "Stack        : $(cfg_get stack language generic) $(cfg_get stack version)"
+  echo "Runner       : $(cfg_get stack runner ubuntu-latest)"
+  echo "Design tool  : ${design:--}"
+  echo "Framework    : $(cfg_get framework version)"
+  echo
+  for t in setup lint test build deploy; do
+    printf '  %-7s → %s\n' "$t" "$(resolve "$t" || true)"
+  done
+  echo
+  for t in $SDLC_ROLES; do
+    if [ "$t" = ux_designer ] && [ -z "$(cfg_get roles ux_designer)" ]; then
+      printf '  %-16s %s\n' "$t" "- (optional: the Product Owner covers UX approvals)"
+    else
+      printf '  %-16s %s\n' "$t" "$(cfg_get roles "$t" '-')"
+    fi
+  done
+  if [ "$(cfg_get project initialized false)" != true ]; then
+    echo
+    echo "Not set up yet. Next step: .sdlc/bin/sdlc wizard"
+    echo "(or in the browser: Actions → \"SDLC · Initialize project\" → Run workflow — docs/sdlc/setup-new-project.md)"
+  fi
+}
+
+cmd="${1:-help}"; shift || true
+case "$cmd" in
+  setup|lint|test|build) run_task "$cmd" ;;
+  wizard) exec bash "$SDLC_DIR/scripts/wizard.sh" "$@" ;;
+  tour) exec bash "$SDLC_DIR/scripts/tour.sh" "$@" ;;
+  selftest) exec bash "$SDLC_DIR/tests/run.sh" "$@" ;;
+  deploy)
+    export SDLC_ENVIRONMENT="${1:-${SDLC_ENVIRONMENT:-}}"
+    [ -n "$SDLC_ENVIRONMENT" ] || die "usage: sdlc deploy <staging|production>"
+    run_task deploy ;;
+  resolve) resolve "${1:?usage: sdlc resolve <task>}" ;;
+  doctor) doctor ;;
+  check-structure) exec bash "$SDLC_DIR/scripts/check-structure.sh" "$@" ;;
+  hooks)
+    git config core.hooksPath .githooks
+    chmod +x .githooks/* 2>/dev/null || true
+    ok "git hooks installed (core.hooksPath=.githooks)" ;;
+  config)
+    sub="${1:-}"; shift || true
+    case "$sub" in
+      get) cfg_get "${1:?section}" "${2:?key}"; echo ;;
+      set) cfg_set "${1:?section}" "${2:?key}" "${3?value}"; ok "$1.$2 updated" ;;
+      *) die "usage: sdlc config get|set <section> <key> [value]" ;;
+    esac ;;
+  init) exec bash "$SDLC_DIR/scripts/init.sh" "$@" ;;
+  help|-h|--help) usage ;;
+  *) usage; exit 2 ;;
+esac

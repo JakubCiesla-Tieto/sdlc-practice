@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# AI-Native SDLC · pre-commit — fast local guards (CI enforces the same rules).
+set -euo pipefail
+root=$(git rev-parse --show-toplevel)
+
+branch=$(git symbolic-ref --short -q HEAD || true)   # empty on a detached HEAD
+if [[ "$branch" =~ ^(main|master)$ ]] && [ "${SDLC_ALLOW_MAIN:-}" != 1 ]; then
+  echo "✖ Do not commit on '$branch'. Create a branch: git switch -c feat/<issue>-<slug>" >&2
+  exit 1
+fi
+
+# Canonical structure
+"$root/.sdlc/bin/sdlc" check-structure >/dev/null || { "$root/.sdlc/bin/sdlc" check-structure; exit 1; }
+
+# Obvious secrets in staged changes (GitHub secret scanning + push protection is the real net)
+patterns='(AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{50,}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35})'
+if git diff --cached -U0 --no-color | grep '^+' | grep -Eq "$patterns"; then
+  echo "✖ A staged change looks like a secret. Remove it and use GitHub secrets / environment variables." >&2
+  exit 1
+fi
+
+# Large files
+while read -r f; do
+  [ -f "$f" ] || continue
+  size=$(wc -c <"$f")
+  if [ "$size" -gt 5242880 ]; then echo "✖ $f is larger than 5 MB — use GitHub Releases or Git LFS." >&2; exit 1; fi
+done < <(git diff --cached --name-only --diff-filter=AM)
+exit 0

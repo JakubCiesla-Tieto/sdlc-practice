@@ -1,0 +1,49 @@
+name: 🐞 Bug
+description: Something does not work as specified.
+title: "[Bug] "
+labels: ["type:bug", "phase:requirements"]
+body:
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happens
+    validations: { required: true }
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should happen
+      description: Reference the story / acceptance criterion if possible.
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      value: |
+        1.
+        2.
+        3.
+    validations: { required: true }
+  - type: dropdown
+    id: env
+    attributes:
+      label: Environment
+      options: [production, staging, local]
+    validations: { required: true }
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      options: [critical, high, medium, low]
+    validations: { required: true }
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Logs / screenshots
+      render: text
+  - type: checkboxes
+    id: flags
+    attributes:
+      label: Classification
+      description: A checked box adds `needs:security-review` (G4).
+      options:
+        - label: Touches security, authentication or personal data

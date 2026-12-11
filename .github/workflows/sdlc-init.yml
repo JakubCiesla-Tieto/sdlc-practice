@@ -1,0 +1,136 @@
+# One-time, deterministic project initialization (Project Admin).
+# Actions → "SDLC · Initialize project" → Run workflow.
+#
+# The form has 13 fields. github.com and GitHub Enterprise Cloud allow 25;
+# GitHub Enterprise Server allows 10 — there, run `.sdlc/bin/sdlc wizard` instead.
+name: "SDLC · Initialize project"
+
+on:
+  workflow_dispatch:
+    inputs:
+      name:
+        description: "Project name — e.g. Payments API"
+        required: true
+      description:
+        description: "What the project does, in one sentence (optional)"
+        required: false
+      language:
+        description: "Technology — choose 'generic' if yours is not listed or you are unsure"
+        type: choice
+        options: [node, python, java, go, dotnet, rust, cpp, swift, generic]
+        default: generic
+      version:
+        description: "Toolchain version (optional) — e.g. 22 / 3.13 / 21 / 1.24 / 9.0.x / 6.3"
+        required: false
+      product_owner:
+        description: "Product Owner — GitHub username such as @alice. Empty = you"
+        required: false
+      architect:
+        description: "Architect / Tech Lead — username. Empty = you"
+        required: false
+      developers:
+        description: "Developers — usernames separated by spaces, or @org/team. Empty = you"
+        required: false
+      qa:
+        description: "QA Engineer — username. Empty = you"
+        required: false
+      security:
+        description: "Security Champion — username. Empty = you"
+        required: false
+      release_manager:
+        description: "Release Manager / DevOps — username. Empty = you"
+        required: false
+      ux_designer:
+        description: "UX/UI Designer (optional) — username. Empty = the Product Owner covers it"
+        required: false
+      design_tool:
+        description: "Design tool for screens and mock-ups"
+        type: choice
+        options: [none, figma, penpot, sketch, other]
+        default: none
+      design_url:
+        description: "Link to the design file or workspace (optional)"
+        required: false
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: sdlc-init
+  cancel-in-progress: false
+
+jobs:
+  init:
+    name: Initialize
+    if: github.event.repository.is_template != true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Only repository admins may initialize
+        env:
+          GH_TOKEN: ${{ secrets.SDLC_ADMIN_TOKEN || github.token }}
+        run: |
+          perm=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$GITHUB_ACTOR/permission" --jq .permission 2>/dev/null || echo unknown)
+          echo "@$GITHUB_ACTOR has '$perm' permission"
+          if [ "$perm" != admin ] && [ "$perm" != unknown ]; then
+            echo "::error::Only repository admins can initialize the project. Ask the person who created the repository to run this workflow."; exit 1
+          fi
+
+      - name: Initialize
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SDLC_ADMIN_TOKEN: ${{ secrets.SDLC_ADMIN_TOKEN }}
+          IN_NAME: ${{ inputs.name }}
+          IN_DESCRIPTION: ${{ inputs.description }}
+          IN_LANGUAGE: ${{ inputs.language }}
+          IN_VERSION: ${{ inputs.version }}
+          IN_PO: ${{ inputs.product_owner }}
+          IN_ARCH: ${{ inputs.architect }}
+          IN_DEVS: ${{ inputs.developers }}
+          IN_QA: ${{ inputs.qa }}
+          IN_SEC: ${{ inputs.security }}
+          IN_RM: ${{ inputs.release_manager }}
+          IN_UXD: ${{ inputs.ux_designer }}
+          IN_DESIGN_TOOL: ${{ inputs.design_tool }}
+          IN_DESIGN_URL: ${{ inputs.design_url }}
+        run: |
+          if [ -z "$SDLC_ADMIN_TOKEN" ]; then
+            echo "::warning::Secret SDLC_ADMIN_TOKEN is not set — files will be generated, but rulesets, environments, the Project board and security features will NOT be configured. See docs/sdlc/setup-new-project.md (step 2)."
+          fi
+          # Roles left empty go to the person who runs the workflow.
+          args=(--name "$IN_NAME" --language "$IN_LANGUAGE" --default-owner "@$GITHUB_ACTOR")
+          add() { if [ -n "$2" ]; then args+=("$1" "$2"); fi; }
+          add --description "$IN_DESCRIPTION"
+          add --version "$IN_VERSION"
+          add --product-owner "$IN_PO"
+          add --architect "$IN_ARCH"
+          add --developers "$IN_DEVS"
+          add --qa "$IN_QA"
+          add --security "$IN_SEC"
+          add --release-manager "$IN_RM"
+          add --ux-designer "$IN_UXD"
+          add --design-tool "$IN_DESIGN_TOOL"
+          add --design-url "$IN_DESIGN_URL"
+          .sdlc/bin/sdlc init "${args[@]}"
+
+      - name: Close the initialization issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          n=$(gh issue list --state open --search 'in:title "Initialize project"' --json number --jq '.[0].number // empty')
+          [ -z "$n" ] && exit 0
+          gh issue close "$n" --reason completed --comment "✅ Initialized by @$GITHUB_ACTOR in [run $GITHUB_RUN_ID]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). Next: take the guided tour ([Actions → SDLC · Guided tour]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/sdlc-tour.yml) → Run workflow), and every team member reads their manual in \`docs/sdlc/roles/\`."
+
+      - name: Summary
+        run: |
+          {
+            echo "## ✅ Project initialized"
+            echo '```'
+            .sdlc/bin/sdlc doctor
+            echo '```'
+            echo "**Next steps**"
+            echo "1. Finish in the browser (board view, Copilot): [setup guide]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/sdlc/setup-new-project.md#4-finish-in-the-browser-2-minutes)"
+            echo "2. Practise the workflow: [Actions → SDLC · Guided tour]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/sdlc-tour.yml) → Run workflow"
+          } >> "$GITHUB_STEP_SUMMARY"

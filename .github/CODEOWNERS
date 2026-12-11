@@ -1,0 +1,3 @@
+# Placeholder of the TEMPLATE repository. Every project regenerates this file from
+# .sdlc/templates/CODEOWNERS.tpl during "SDLC · Initialize project".
+*       @LukaszWudarski-Tieto

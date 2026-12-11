@@ -1,0 +1,61 @@
+name: 📗 User story
+description: A user-facing increment with testable acceptance criteria (Product Owner).
+title: "[Story] "
+labels: ["type:story", "phase:requirements"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Owner: Product Owner.** A story moves to implementation only after the PO applies `gate:requirements-approved` (G1).
+        Write it so precisely that the Copilot cloud agent could implement it (`ai:ready`).
+  - type: input
+    id: epic
+    attributes:
+      label: Epic
+      placeholder: "#12"
+  - type: textarea
+    id: story
+    attributes:
+      label: User story
+      value: |
+        As a <role>
+        I want <capability>
+        So that <benefit>
+    validations: { required: true }
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Gherkin scenarios. QA verifies exactly these on staging (G5).
+      value: |
+        Scenario: <name>
+          Given <context>
+          When <action>
+          Then <observable outcome>
+      render: gherkin
+    validations: { required: true }
+  - type: textarea
+    id: nfr
+    attributes:
+      label: Non-functional requirements
+      description: Performance, accessibility, observability, compliance …
+  - type: input
+    id: design
+    attributes:
+      label: Design link
+      description: Link to the design of this story (Figma, Penpot, another tool, or a file under docs/design/). Leave empty if there is none yet — the UX/UI Designer adds it.
+      placeholder: "https://www.figma.com/design/…"
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes for design & implementation
+      description: Links, constraints, data, dependencies.
+  - type: checkboxes
+    id: flags
+    attributes:
+      label: Classification
+      description: Checked boxes add `needs:design` (G2), `needs:ux` (G2 · UX) and `needs:security-review` (G4).
+      options:
+        - label: Requires an architecture decision (ADR)
+        - label: Needs UX / UI design (screens, flows or visuals)
+        - label: Touches security, authentication or personal data

@@ -1,0 +1,161 @@
+# =============================================================================
+# Canonical repository structure — enforced by `sdlc check-structure`
+# (CI job "structure", git pre-commit hook, Copilot agent hook).
+#
+# Every project created from the AI-Native SDLC template MUST look the same.
+# Changing this file requires Architect approval (CODEOWNERS).
+#
+# FORMAT: two lists, one item per line ("  - value").
+#   required      paths that must exist (a trailing "/" means directory)
+#   allowed_root  shell globs; every top-level entry must match one of them
+# =============================================================================
+
+required:
+  - README.md
+  - AGENTS.md
+  - CHANGELOG.md
+  - CONTRIBUTING.md
+  - SECURITY.md
+  - .editorconfig
+  - .gitignore
+  - .sdlc/config.yml
+  - .sdlc/structure.yml
+  - .sdlc/labels.txt
+  - .sdlc/bin/sdlc
+  - .github/CODEOWNERS
+  - .github/copilot-instructions.md
+  - .github/PULL_REQUEST_TEMPLATE.md
+  - .github/dependabot.yml
+  - .github/release.yml
+  - .github/ISSUE_TEMPLATE/
+  - .github/instructions/
+  - .github/skills/
+  - .github/prompts/
+  - .github/agents/
+  - .github/hooks/
+  - .github/actions/sdlc-setup/action.yml
+  - .github/workflows/ci.yml
+  - .github/workflows/cd.yml
+  - .github/workflows/release.yml
+  - .github/workflows/sdlc-governance.yml
+  - .github/workflows/copilot-setup-steps.yml
+  - .githooks/
+  - .devcontainer/devcontainer.json
+  - docs/sdlc/
+  - docs/requirements/
+  - docs/design/
+  - docs/architecture/
+  - docs/adr/
+  - docs/testing/
+  - docs/operations/
+  - src/
+  - tests/
+
+allowed_root:
+  # framework
+  - .sdlc
+  - .github
+  - .githooks
+  - .devcontainer
+  - .git
+  - docs
+  - src
+  - tests
+  - README.md
+  - AGENTS.md
+  - CHANGELOG.md
+  - CONTRIBUTING.md
+  - SECURITY.md
+  - LICENSE*
+  - .editorconfig
+  - .gitignore
+  - .gitattributes
+  # tool & runtime version pins
+  - .tool-versions
+  - .nvmrc
+  - .node-version
+  - .python-version
+  - global.json
+  - rust-toolchain*
+  # build manifests (must live at the root — see docs/sdlc/configuration.md)
+  - package.json
+  - package-lock.json
+  - pnpm-lock.yaml
+  - pnpm-workspace.yaml
+  - yarn.lock
+  - .npmrc
+  - tsconfig*.json
+  - eslint.config.*
+  - .prettierrc*
+  - .prettierignore
+  - vite.config.*
+  - vitest.config.*
+  - jest.config.*
+  - playwright.config.*
+  - pyproject.toml
+  - requirements*.txt
+  - uv.lock
+  - poetry.lock
+  - setup.cfg
+  - pytest.ini
+  - ruff.toml
+  - pom.xml
+  - mvnw*
+  - .mvn
+  - build.gradle*
+  - settings.gradle*
+  - gradle.properties
+  - gradlew*
+  - gradle
+  - go.mod
+  - go.sum
+  - go.work*
+  - "*.sln"
+  - "*.slnx"
+  - Directory.Build.*
+  - Directory.Packages.props
+  - nuget.config
+  - Cargo.toml
+  - Cargo.lock
+  # C / C++ (CMake)
+  - CMakeLists.txt
+  - CMakePresets.json
+  - cmake
+  - vcpkg.json
+  - vcpkg-configuration.json
+  - conanfile.*
+  - .clang-format
+  - .clang-tidy
+  - Makefile
+  # Swift (Swift Package Manager, Xcode)
+  - Package.swift
+  - Package.resolved
+  - .swift-version
+  - .swift-format
+  - .swiftlint.yml
+  - "*.xcodeproj"
+  - "*.xcworkspace"
+  - .xcode-version
+  - Dockerfile*
+  - .dockerignore
+  - compose*.y*ml
+  - docker-compose*.y*ml
+  # AI tool and editor configuration shared by the team
+  - .mcp.json
+  - .vscode
+  # local, never committed (ignored by .gitignore)
+  - node_modules
+  - .venv
+  - dist
+  - build
+  - target
+  - bin
+  - obj
+  - coverage
+  - .build
+  - .swiftpm
+  - DerivedData
+  - CMakeUserPresets.json
+  - compile_commands.json
+  - .idea
+  - .DS_Store
